@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>OVERDOOR 求人検索</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI",Meiryo,sans-serif;background:#f5f7fa;min-height:100vh;display:flex;align-items:center;justify-content:center;color:#1e293b}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:36px 32px;width:min(92vw,380px);box-shadow:0 4px 24px rgba(0,0,0,.07);text-align:center}
+h1{font-size:20px;color:#2563eb;margin-bottom:6px}
+p.sub{font-size:13px;color:#64748b;margin-bottom:22px}
+input[type=password]{width:100%;padding:11px 14px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:15px;outline:none;margin-bottom:12px}
+input[type=password]:focus{border-color:#2563eb}
+button{width:100%;padding:11px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-size:15px;cursor:pointer}
+button:hover{background:#1d4ed8}
+button:disabled{background:#94a3b8;cursor:default}
+label.rm{display:flex;align-items:center;gap:6px;font-size:12.5px;color:#64748b;margin:0 0 14px 2px;cursor:pointer}
+#msg{font-size:12.5px;margin-top:12px;min-height:1em;color:#e11d48}
+#prog{font-size:12.5px;color:#64748b;margin-top:12px;display:none}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;animation:r .8s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes r{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>OVERDOOR 求人検索</h1>
+  <p class="sub">このページは保護されています。<br>パスワードを入力してください。</p>
+  <form id="f">
+    <input type="password" id="pw" placeholder="パスワード" autocomplete="current-password" autofocus>
+    <label class="rm"><input type="checkbox" id="rm">この端末で30日間記憶する</label>
+    <button type="submit" id="btn">開く</button>
+  </form>
+  <div id="prog"><span class="spin"></span><span id="ptxt">読み込み中…</span></div>
+  <div id="msg"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+let META=null, CT=null;
+
+async function loadData(){
+  if(CT) return;
+  $('ptxt').textContent='データを取得中…';
+  const [m,d]=await Promise.all([
+    fetch('meta.json').then(r=>{if(!r.ok)throw 0;return r.json()}),
+    fetch('data.bin').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()})
+  ]);
+  META=m; CT=d;
+}
+async function deriveKey(pw){
+  const enc=new TextEncoder();
+  const base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey(
+    {name:'PBKDF2',salt:b64(META.salt),iterations:META.iter,hash:'SHA-256'},
+    base,{name:'AES-GCM',length:256},true,['decrypt']);
+}
+async function open_(key){
+  $('ptxt').textContent='復号中…';
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(META.iv)},key,CT);
+  $('ptxt').textContent='展開中…';
+  const ds=new DecompressionStream('gzip');
+  const stream=new Blob([pt]).stream().pipeThrough(ds);
+  const html=await new Response(stream).text();
+  document.open(); document.write(html); document.close();
+}
+async function tryRemembered(){
+  try{
+    const raw=localStorage.getItem('od_k'), exp=+localStorage.getItem('od_exp');
+    if(!raw||!exp||Date.now()>exp){localStorage.removeItem('od_k');localStorage.removeItem('od_exp');return}
+    $('f').style.display='none'; $('prog').style.display='block';
+    await loadData();
+    const key=await crypto.subtle.importKey('raw',b64(raw),{name:'AES-GCM'},false,['decrypt']);
+    await open_(key);
+  }catch(e){
+    localStorage.removeItem('od_k'); localStorage.removeItem('od_exp');
+    $('f').style.display=''; $('prog').style.display='none';
+  }
+}
+$('f').addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  const pw=$('pw').value; if(!pw) return;
+  $('btn').disabled=true; $('msg').textContent=''; $('prog').style.display='block';
+  try{
+    await loadData();
+    $('ptxt').textContent='認証中…';
+    const key=await deriveKey(pw);
+    if($('rm').checked){
+      const raw=new Uint8Array(await crypto.subtle.exportKey('raw',key));
+      localStorage.setItem('od_k',btoa(String.fromCharCode(...raw)));
+      localStorage.setItem('od_exp',String(Date.now()+30*24*3600*1000));
+    }
+    await open_(key);
+  }catch(e){
+    $('prog').style.display='none'; $('btn').disabled=false;
+    $('msg').textContent='パスワードが違うか、読み込みに失敗しました。';
+  }
+});
+if(!window.DecompressionStream||!crypto.subtle){
+  $('msg').textContent='お使いのブラウザは非対応です。最新のChrome/Edge/Safariをご利用ください。';
+  $('btn').disabled=true;
+}else{
+  tryRemembered();
+}
+</script>
+</body>
+</html>
