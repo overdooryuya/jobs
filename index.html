@@ -43,11 +43,9 @@ let META=null, CT=null;
 async function loadData(){
   if(CT) return;
   $('ptxt').textContent='データを取得中…';
-  const [m,d]=await Promise.all([
-    fetch('meta.json').then(r=>{if(!r.ok)throw 0;return r.json()}),
-    fetch('data.bin').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()})
-  ]);
-  META=m; CT=d;
+  META=await fetch('meta.json?cb='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()});
+  const k=encodeURIComponent((META.iv||'').slice(0,10));
+  CT=await fetch('data.bin?k='+k).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()});
 }
 async function deriveKey(pw){
   const enc=new TextEncoder();
