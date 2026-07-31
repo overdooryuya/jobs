@@ -63,6 +63,7 @@ async function open_(key){
   const ds=new DecompressionStream('gzip');
   const stream=new Blob([pt]).stream().pipeThrough(ds);
   const html=await new Response(stream).text();
+  window.__ODK=key; window.__ODDIV=META.div||''; window.__ODDP=META.dp||1;
   document.open(); document.write(html); document.close();
 }
 async function tryRemembered(){
